@@ -252,6 +252,31 @@
   }
   [dir="rtl"] .toast{transform:translateX(50%) translateY(20px)}
   .toast.show{opacity:1;transform:translateX(50%) translateY(0)}
+
+  /* Desktop (Windows/large screens): scale the controls up — the base sizes
+     are tuned for mobile and look small on a big monitor. */
+  @media (min-width:1024px){
+    button,[role="button"],select,input{min-height:2.75rem}
+    .topbar-in{gap:16px;padding:14px 0}
+    .brand .mark{width:44px;height:44px;flex-basis:44px;border-radius:11px}
+    .brand .mark svg{width:24px;height:24px}
+    .brand h1{font-size:1.25rem}
+    .brand small{font-size:.8rem}
+    .status-pill{font-size:.85rem;padding:7px 14px}
+    .icon-btn{width:46px;height:46px;flex-basis:46px;border-radius:11px}
+    .icon-btn svg{width:22px;height:22px}
+    .drawer-pad{padding:18px 0 16px}
+    .search-box{padding:0 16px;border-radius:13px}
+    .search-box svg{width:20px;height:20px;flex-basis:20px}
+    .search-box input{font-size:1.02rem;padding:13px 0}
+    .btn{padding:11px 22px;font-size:.95rem;border-radius:13px}
+    .btn svg{width:18px;height:18px}
+    .chip{padding:9px 18px;font-size:.92rem}
+    .chip .n{font-size:.8rem;padding:2px 9px}
+    .meta-line{font-size:.9rem}
+    .mini-btn{padding:8px 16px;font-size:.88rem}
+    .mini-btn svg{width:16px;height:16px}
+  }
 </style>
 </head>
 <body>
