@@ -1,5 +1,7 @@
 # PromptLib
 
+**English** | [فارسی](README.fa.md)
+
 Live catalogue of AI prompts from [prompts.chat](https://prompts.chat) (Awesome ChatGPT Prompts) — same pattern as FrONT.
 
 - `index.html` — single-file app: loads the live prompt catalogue, search, type filter, copy button, day/night theme, collapsible options drawer.
