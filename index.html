@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt Library — کتابخانه پرامپت</title>
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--text:#e8eaf0;--muted:#9aa3b2;--accent:#7c5cff;--border:#262b36}
+  [data-theme="light"]{--bg:#f6f7f9;--card:#fff;--text:#16181d;--muted:#5c6470;--accent:#6a3df0;--border:#e3e6ec}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
+  header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--border);padding:14px 16px;z-index:5}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:1100px;margin:0 auto}
+  #drawer{max-height:0;overflow:hidden;transition:max-height .35s ease}
+  #drawer.open{max-height:80px}
+  #drawer .row{padding-top:10px}
+  h1{font-size:20px;margin:0} h1 b{color:var(--accent)}
+  input[type=search]{flex:1;min-width:200px;padding:11px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:15px}
+  select,button{padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer}
+  main{max-width:1100px;margin:0 auto;padding:16px}
+  #status{color:var(--muted);font-size:14px;margin:6px 2px 14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .card h2{font-size:16px;margin:0;direction:ltr;text-align:left}
+  .meta{display:flex;gap:6px;flex-wrap:wrap}
+  .badge{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
+  .badge.type{color:var(--accent);border-color:var(--accent)}
+  .desc{direction:ltr;text-align:left;font-size:13px;line-height:1.5;color:var(--text);opacity:.85}
+  .card img{width:100%;border-radius:10px;display:block}
+  .prompt{direction:ltr;text-align:left;font-size:13.5px;line-height:1.55;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:hidden}
+  .card.open .prompt{max-height:none}
+  .actions{display:flex;gap:8px;margin-top:auto}
+  .copy{background:var(--accent);color:#fff;border:none;flex:1}
+  footer{color:var(--muted);font-size:12.5px;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Prompt<b>Lib</b></h1>
+    <button id="theme">🌙 / ☀️</button>
+    <button id="drawerToggle" aria-expanded="false">گزینه‌ها ▾</button>
+  </div>
+  <div id="drawer">
+    <div class="row">
+      <input type="search" id="q" placeholder="جستجو در پرامپت‌ها… (مثلاً interview, coding, marketing)">
+      <select id="type"><option value="">همه نوع‌ها</option><option>TEXT</option><option>STRUCTURED</option><option>IMAGE</option></select>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="status">در حال خواندن کاتالوگ زنده از prompts.chat…</div>
+  <div class="grid" id="grid"></div>
+  <div class="row" style="justify-content:center;margin-top:18px"><button id="more" hidden>نمایش بیشتر</button></div>
+</main>
+<footer>داده زنده از prompts.chat (Awesome ChatGPT Prompts) — اول از API رسمی، اگر مرورگر به‌خاطر CORS جلوش را گرفت از فایل رسمی هم‌گام‌سازی‌شده روی گیت‌هاب خوانده می‌شود.</footer>
+<script>
+// ---- CSV parser (handles quoted fields, commas and newlines inside quotes) ----
+function parseCSV(text){
+  const rows=[]; let row=[], cur='', inQ=false;
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(inQ){ if(c==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else inQ=false; } else cur+=c; }
+    else if(c==='"') inQ=true;
+    else if(c===','){ row.push(cur); cur=''; }
+    else if(c==='\n'){ row.push(cur); rows.push(row); row=[]; cur=''; }
+    else if(c!=='\r') cur+=c;
+  }
+  if(cur!==''||row.length){ row.push(cur); rows.push(row); }
+  const head=rows.shift();
+  return rows.filter(r=>r.length>=2).map(r=>Object.fromEntries(head.map((h,i)=>[h,(r[i]||'').trim()])));
+}
+// ---- Data sources: live API first, official synced CSV mirrors as CORS fallback (same pattern as FrONT) ----
+async function loadPrompts(){
+  // 1) Official REST API (works when/if prompts.chat sends CORS headers)
+  try{
+    const ctl=new AbortController(); setTimeout(()=>ctl.abort(),6000);
+    const r=await fetch('https://prompts.chat/api/prompts',{signal:ctl.signal});
+    if(r.ok){ const j=await r.json();
+      if(j.prompts&&j.prompts.length) return {src:'API رسمی prompts.chat', items:j.prompts.map(p=>({act:p.title,prompt:p.content,type:p.type,contributor:(p.author&&p.author.username)||''}))};
+    }
+  }catch(e){/* CORS blocked -> fall through to mirrors */}
+  // 2) Official prompts.csv mirrors (Access-Control-Allow-Origin: *)
+  const mirrors=[
+    'https://raw.githubusercontent.com/f/prompts.chat/main/prompts.csv',
+    'https://cdn.jsdelivr.net/gh/f/prompts.chat@main/prompts.csv'
+  ];
+  for(const url of mirrors){
+    try{ const r=await fetch(url); if(!r.ok) continue;
+      const items=parseCSV(await r.text()).filter(p=>p.act&&p.prompt);
+      if(items.length) return {src:'فایل رسمی هم‌گام prompts.chat', items};
+    }catch(e){}
+  }
+  throw new Error('load failed');
+}
+let all=[], shown=60;
+const grid=document.getElementById('grid'), statusEl=document.getElementById('status'), moreBtn=document.getElementById('more');
+function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
+function summarize(p){
+  if(p.description) return p.description;
+  const clean=(p.prompt||'').replace(/\s+/g,' ').trim();
+  const first=clean.split(/(?<=[.!?])\s/)[0]||clean;
+  return first.length>160?first.slice(0,160)+'…':first;
+}
+function render(){
+  const q=document.getElementById('q').value.trim().toLowerCase(), t=document.getElementById('type').value;
+  const list=all.filter(p=>(!t||p.type===t)&&(!q||(p.act+' '+p.prompt).toLowerCase().includes(q)));
+  statusEl.textContent=list.length.toLocaleString('fa-IR')+' پرامپت — نمایش '+Math.min(shown,list.length).toLocaleString('fa-IR')+' تای اول';
+  grid.innerHTML=list.slice(0,shown).map((p,i)=>`<article class="card">
+    ${p.mediaUrl?`<img loading="lazy" src="${esc(p.mediaUrl)}" alt="" onerror="this.remove()">`:''}
+    <h2>${esc(p.act)}</h2>
+    <div class="desc">${esc(summarize(p))}</div>
+    <div class="meta"><span class="badge type">${esc(p.type||'TEXT')}</span>${p.contributor?`<span class="badge">@${esc(p.contributor)}</span>`:''}</div>
+    <div class="prompt">${esc(p.prompt)}</div>
+    <div class="actions"><button class="copy" data-i="${all.indexOf(p)}">کپی پرامپت</button><button class="toggle">بیشتر</button></div>
+  </article>`).join('');
+  moreBtn.hidden=shown>=list.length;
+  grid.querySelectorAll('.copy').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(all[+b.dataset.i].prompt);b.textContent='کپی شد ✓';setTimeout(()=>b.textContent='کپی پرامپت',1500);});
+  grid.querySelectorAll('.toggle').forEach(b=>b.onclick=()=>{const c=b.closest('.card');c.classList.toggle('open');b.textContent=c.classList.contains('open')?'کمتر':'بیشتر';});
+}
+document.getElementById('q').addEventListener('input',()=>{shown=60;render();});
+document.getElementById('type').addEventListener('change',()=>{shown=60;render();});
+moreBtn.onclick=()=>{shown+=60;render();};
+document.getElementById('theme').onclick=()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='light'?'':'light';};
+document.getElementById('drawerToggle').onclick=e=>{const d=document.getElementById('drawer');const open=d.classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',open);e.currentTarget.textContent=open?'گزینه‌ها ▴':'گزینه‌ها ▾';};
+async function enrichImages(){
+  // 0) Local images.json shipped with the site (same origin, no CORS): title -> mediaUrl/description/content
+  try{
+    const r=await fetch('images.json'); if(r.ok){
+      const items=await r.json(); const byTitle=new Map(all.map(p=>[p.act.toLowerCase(),p]));
+      items.forEach(p=>{
+        const key=(p.title||'').toLowerCase(); const ex=byTitle.get(key);
+        if(ex){ if(p.mediaUrl) ex.mediaUrl=p.mediaUrl; if(p.description) ex.description=p.description; }
+        else { const np={act:p.title,prompt:p.content,type:'IMAGE',contributor:p.author||'',mediaUrl:p.mediaUrl,description:p.description||''}; all.unshift(np); byTitle.set(key,np); }
+      });
+      render();
+    }
+  }catch(e){}
+  // API has mediaUrl + description but no CORS: try direct, then a CORS proxy. Best-effort enrichment only.
+  const bases=['https://prompts.chat/api/prompts','https://api.allorigins.win/raw?url='+encodeURIComponent('https://prompts.chat/api/prompts')];
+  for(const base of bases){
+    try{
+      const sep=base.includes('?')?'&':'?';
+      const r=await fetch(base+sep+'type=IMAGE&perPage=100&page=1');
+      if(!r.ok) continue;
+      const j=await r.json(); const pages=Math.min(j.totalPages||1,8);
+      const byTitle=new Map(all.map(p=>[p.act.toLowerCase(),p]));
+      const addItems=items=>items.forEach(p=>{
+        const key=(p.title||'').toLowerCase(); const ex=byTitle.get(key);
+        if(ex){ if(p.mediaUrl) ex.mediaUrl=p.mediaUrl; if(p.description) ex.description=p.description; }
+        else if(p.mediaUrl){ const np={act:p.title,prompt:p.content,type:p.type||'IMAGE',contributor:(p.author&&p.author.username)||'',mediaUrl:p.mediaUrl,description:p.description||''}; all.unshift(np); byTitle.set(key,np); }
+      });
+      addItems(j.prompts||[]);
+      for(let pg=2;pg<=pages;pg++){ try{ const rr=await fetch(base+sep+'type=IMAGE&perPage=100&page='+pg); if(rr.ok) addItems((await rr.json()).prompts||[]); }catch(e){} }
+      render(); return;
+    }catch(e){}
+  }
+}
+loadPrompts().then(({src,items})=>{all=items;statusEl.textContent='کاتالوگ زنده لود شد ('+src+'): '+all.length.toLocaleString('fa-IR')+' پرامپت';render();enrichImages();})
+  .catch(()=>{statusEl.textContent='لود کاتالوگ نشد — اتصال یا CDN در دسترس نیست، صفحه را دوباره باز کن.';});
+</script>
+</body>
+</html>
